@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data Explorer</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-12">
+                <h1 class="text-center my-4">Data Explorer</h1>
+            </div>
+        </div>
+        
+        <div class="row">
+            <!-- Upload Section -->
+            <div class="col-md-4">
+                <div class="card">
+                    <div class="card-header">
+                        <h5>Upload CSV File</h5>
+                    </div>
+                    <div class="card-body">
+                        <form id="upload-form" enctype="multipart/form-data">
+                            <div class="mb-3">
+                                <input type="file" class="form-control" id="csv-file" accept=".csv" required>
+                            </div>
+                            <button type="submit" class="btn btn-primary">Upload</button>
+                        </form>
+                        <div id="upload-status" class="mt-3"></div>
+                    </div>
+                </div>
+                
+                <!-- Data Preview -->
+                <div class="card mt-3" id="preview-card" style="display: none;">
+                    <div class="card-header">
+                        <h6>Data Preview</h6>
+                    </div>
+                    <div class="card-body">
+                        <div id="data-info"></div>
+                        <div id="data-preview" class="table-responsive"></div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Query Section -->
+            <div class="col-md-8">
+                <div class="card">
+                    <div class="card-header">
+                        <h5>Natural Language Query</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <textarea class="form-control" id="query-input" rows="3" placeholder="Enter your query (e.g., 'Show top 5 products by revenue', 'Display sales trends by month')" disabled></textarea>
+                        </div>
+                        <button type="button" class="btn btn-success" id="query-btn" disabled>Execute Query</button>
+                        <button type="button" class="btn btn-secondary" id="export-btn" disabled>Export Results</button>
+                    </div>
+                </div>
+                
+                <!-- Clarification Section -->
+                <div class="card mt-3" id="clarification-card" style="display: none;">
+                    <div class="card-header">
+                        <h6>Query Clarification</h6>
+                    </div>
+                    <div class="card-body">
+                        <p>Your query needs clarification. Please select one of the options below:</p>
+                        <div id="clarification-options"></div>
+                    </div>
+                </div>
+                
+                <!-- Results Section -->
+                <div class="card mt-3" id="results-card" style="display: none;">
+                    <div class="card-header">
+                        <h6>Results</h6>
+                    </div>
+                    <div class="card-body">
+                        <div id="query-explanation" class="alert alert-info"></div>
+                        <div id="query-answer" class="mb-3"></div>
+                        <div id="visualization-area"></div>
+                    </div>
+                </div>
+                
+                <!-- Chat History -->
+                <div class="card mt-3" id="history-card" style="display: none;">
+                    <div class="card-header">
+                        <h6>Query History</h6>
+                    </div>
+                    <div class="card-body">
+                        <div id="chat-history"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let currentQuery = '';
+        
+        // Upload form handler
+        document.getElementById('upload-form').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const fileInput = document.getElementById('csv-file');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                showStatus('Please select a file', 'danger');
+                return;
+            }
+            
+            const formData = new FormData();
+            formData.append('file', file);
+            
+            try {
+                showStatus('Uploading...', 'info');
+                const response = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    showStatus(`File uploaded successfully! ${result.rows} rows, ${result.columns.length} columns`, 'success');
+                    showPreview(result);
+                    enableQuery();
+                } else {
+                    showStatus(result.error, 'danger');
+                }
+            } catch (error) {
+                showStatus('Upload failed: ' + error.message, 'danger');
+            }
+        });
+        
+        // Query button handler
+        document.getElementById('query-btn').addEventListener('click', async function() {
+            const query = document.getElementById('query-input').value.trim();
+            if (!query) {
+                alert('Please enter a query');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/query', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({query: query})
+                });
+                
+                const result = await response.json();
+                
+                if (result.needs_clarification) {
+                    showClarification(result);
+                } else if (result.success) {
+                    showResults(result);
+                    enableExport();
+                } else {
+                    alert('Error: ' + result.error);
+                }
+            } catch (error) {
+                alert('Query failed: ' + error.message);
+            }
+        });
+        
+        // Export button handler
+        document.getElementById('export-btn').addEventListener('click', function() {
+            window.location.href = '/export';
+        });
+        
+        function showStatus(message, type) {
+            const statusDiv = document.getElementById('upload-status');
+            statusDiv.innerHTML = `<div class="alert alert-${type}">${message}</div>`;
+        }
+        
+        function showPreview(result) {
+            document.getElementById('data-info').innerHTML = `<p><strong>Rows:</strong> ${result.rows} | <strong>Columns:</strong> ${result.columns.join(', ')}</p>`;
+            document.getElementById('data-preview').innerHTML = result.preview;
+            document.getElementById('preview-card').style.display = 'block';
+        }
+        
+        function enableQuery() {
+            document.getElementById('query-input').disabled = false;
+            document.getElementById('query-btn').disabled = false;
+        }
+        
+        function enableExport() {
+            document.getElementById('export-btn').disabled = false;
+        }
+        
+        function showClarification(result) {
+            currentQuery = result.original_query;
+            
+            let clarificationHtml = `<p>${result.response}</p>`;
+            
+            if (result.suggestions && result.suggestions.length > 0) {
+                const optionsHtml = result.suggestions.map(option => 
+                    `<button class="btn btn-outline-primary me-2 mb-2" onclick="selectClarification('${option}')">${option}</button>`
+                ).join('');
+                clarificationHtml += optionsHtml;
+            }
+            
+            document.getElementById('clarification-options').innerHTML = clarificationHtml;
+            document.getElementById('clarification-card').style.display = 'block';
+            document.getElementById('results-card').style.display = 'none';
+        }
+        
+        async function selectClarification(option) {
+            try {
+                const response = await fetch('/clarify', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        original_query: currentQuery,
+                        selected_option: option
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    showResults(result);
+                    enableExport();
+                    document.getElementById('clarification-card').style.display = 'none';
+                } else {
+                    alert('Error: ' + result.error);
+                }
+            } catch (error) {
+                alert('Clarification failed: ' + error.message);
+            }
+        }
+        
+        function showResults(result) {
+            document.getElementById('query-explanation').textContent = result.explanation;
+            document.getElementById('query-answer').innerHTML = `<strong>Answer:</strong> ${result.answer}`;
+            document.getElementById('visualization-area').innerHTML = result.chart;
+            document.getElementById('results-card').style.display = 'block';
+        }
+    </script>
+</body>
+</html>
